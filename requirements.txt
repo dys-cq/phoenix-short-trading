@@ -1,0 +1,12 @@
+# 凤凰归巢短线交易 - Python 依赖
+
+# 必装
+requests>=2.31.0
+feedparser>=6.0.10
+
+# 强烈推荐（解锁真实成交额 + 换手率）
+akshare>=1.18.0
+
+# 可选（进阶用法）
+# pandas>=2.0.0    # akshare 已自带
+# tushare>=1.4.0   # 第三降级路径，需要 token

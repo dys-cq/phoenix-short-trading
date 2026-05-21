@@ -1,0 +1,23 @@
+interface:
+  display_name: "凤凰归巢交易"
+  short_description: "A股短线量价博弈与二连板回调形态分析"
+  default_prompt: "Use $phoenix-short-trading to analyze whether this A-share setup matches 凤凰归巢 and return the category, key levels, invalidation, and risk notes."
+
+# 推荐能力配置
+capabilities:
+  - name: 形态识别
+    description: 识别二连板后回调结构，按高位金凤凰/腰部银凤凰/低位火凤凰分类
+  - name: 情绪过滤
+    description: 通过本地市场情绪（涨停/跌停/连板）和外围消息面给出情绪倾向
+  - name: 题材联动
+    description: 把外围关键词自动映射到 A 股具体标的池
+  - name: 风控提示
+    description: 给出失效位、风险等级和仓位上限建议
+
+# 触发场景示例
+example_prompts:
+  - "帮我看 002181 是不是凤凰归巢"
+  - "帮我筛一下过去 10 天有涨停、又像凤凰归巢的票"
+  - "现在是退潮期还是冰点反转"
+  - "结合隔夜美股和这张图判断今天能不能上车"
+  - "二连板后回调到哪里算高位金凤凰"

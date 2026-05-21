@@ -1,0 +1,19 @@
+{
+  "mcpServers": {
+    "akshare-one-mcp": {
+      "command": "uvx",
+      "args": ["akshare-one-mcp"],
+      "env": {
+        "FASTMCP_LOG_LEVEL": "ERROR"
+      },
+      "disabled": false,
+      "autoApprove": [
+        "get_hist_data",
+        "get_realtime_data",
+        "get_time_info",
+        "get_news_data",
+        "get_financial_metrics"
+      ]
+    }
+  }
+}
