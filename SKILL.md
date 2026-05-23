@@ -1,7 +1,7 @@
 ---
 name: phoenix-short-trading
 description: 基于"凤凰归巢"量价博弈体系与情绪周期过滤的A股短线交易分析技能。用于识别近期涨停尤其是二连板后的回调机会，按高位金凤凰、腰部银凤凰、低位火凤凰分类，并结合量比、开盘涨幅、情绪退潮、冰点反转、情绪评分、两日跌幅、振幅和失效条件给出结构化结论、参考价位、风险等级与观察建议。适合用户要求筛选潜力股、分析二连板洗盘、判断凤凰归巢、评估量比与开盘强弱、结合市场情绪做最终决策时使用。
-version: 0.6.0
+version: 0.8.0
 homepage: https://github.com/dys-cq/phoenix-short-trading
 metadata:
   openclaw:
@@ -16,7 +16,7 @@ metadata:
 
 > A股短线形态识别 · 情绪周期过滤 · 风控提示
 >
-> 版本：v0.6.0
+> 版本：v0.8.0
 > 更新：2026-05-23
 
 ---
@@ -95,7 +95,14 @@ python tools/news_data.py digest 18
 4. 所有数据均不可用时，向用户索要数据并在输出中明确标注「以下分析基于用户提供数据」
 5. 字段口径、复权方式、涨跌停阈值统一遵循 [references/data-contract.md](references/data-contract.md)，禁止凭直觉假设数据格式
 
-**AnySearch 集成说明**：AnySearch 是一个实时搜索引擎，支持 A 股行情数据（finance.cn_stock）和财经新闻（finance.news）。匿名访问每日 1000 次免费调用，响应时间平均 3s。
+**AnySearch 集成说明**：AnySearch 是一个实时搜索引擎，支持 A 股行情数据（finance.cn_stock）和财经新闻（finance.news）。匿名访问每日 1000 次免费调用，响应时间平均 3s。详见 [references/anysearch-integration.md](references/anysearch-integration.md)。
+
+**AnySearch 速率限制**：
+- 匿名访问：每日 1000 次免费调用
+- 响应时间：平均 3s（无严格每秒/每分钟限制）
+- 无速率限制头：API 不返回 X-RateLimit-* 头
+- 超出限制：返回新 API Key（需确认保存）
+- 盘前简报预估消耗：50-100 次/天（足够使用）
 
 **已实施**：
 - Phase 1：个股数据（AnySearch 为主，data_gateway 为备）✅
@@ -362,12 +369,19 @@ python pre_market.py --skip-phoenix-scan --skip-theme-intersect
 | 数据网关 | `python tools/data_gateway.py kline 002181 30` | `from tools import DataGateway` |
 | AnySearch 数据 | `python tools/anysearch_data.py` | `from tools.anysearch_data import AnySearchDataSource` |
 | AnySearch 新闻 | `python tools/anysearch_news.py` | `from tools.anysearch_news import AnySearchNews` |
+| AnySearch 情绪 | `python tools/anysearch_emotion.py` | `from tools.anysearch_emotion import AnySearchEmotion` |
 | 新浪行情 | `python tools/sina_data.py full 002181` | `from tools import SinaData` |
 | 选股通情绪 | `python tools/xgt_data.py emotion` | `from tools import XgtData` |
 | 外围消息 | `python tools/news_data.py digest 18` | `from tools import NewsScanner` |
 | 题材映射 | `python tools/theme_mapping.py list` | `from tools import ThemeMapping` |
 | 凤凰扫描器 | `python tools/phoenix_scanner.py limitup` | `from tools import PhoenixScanner` |
 | 降级逻辑测试 | `python scripts/test_fallback.py` | - |
+| 情绪整合测试 | `python scripts/test_emotion_integration.py` | - |
+
+**测试脚本说明**：
+- `scripts/test_fallback.py`：测试 AnySearch → akshare → SinaData 降级逻辑
+- `scripts/test_emotion_integration.py`：测试 AnySearch vs 选股通情绪数据对比
+- 测试目录 `phoenix-short-trading-test/` 包含完整的集成测试副本
 
 ---
 
@@ -386,10 +400,11 @@ phoenix-short-trading/
 ├── tools/                              # 工具层
 │   ├── __init__.py
 │   ├── anysearch_data.py               # AnySearch 数据源（Phase 1）
+│   ├── anysearch_emotion.py            # AnySearch 情绪数据源（Phase 3，新增）
 │   ├── anysearch_news.py               # AnySearch 新闻源（Phase 2）
 │   ├── data_gateway.py                 # 数据网关（AnySearch→akshare→SinaData）
 │   ├── sina_data.py                    # 新浪行情
-│   ├── xgt_data.py                     # 选股通情绪
+│   ├── xgt_data.py                     # 选股通情绪（AnySearch 优先）
 │   ├── news_data.py                    # 外围消息扫描（RSS + AnySearch）
 │   ├── theme_mapping.py                # 题材映射解析器
 │   └── phoenix_scanner.py              # 凤凰候选筛选器
@@ -402,7 +417,8 @@ phoenix-short-trading/
 │   ├── emotion-logic-issues.md         # 情绪系统逻辑缺陷分析
 │   ├── anysearch-integration.md        # AnySearch 整合分析
 │   ├── anysearch-phase1-implementation.md  # Phase 1 实施详情
-│   └── anysearch-phase2-implementation.md  # Phase 2 实施详情（新增）
+│   ├── anysearch-phase2-implementation.md  # Phase 2 实施详情
+│   └── anysearch-phase3-implementation.md  # Phase 3 实施详情（新增）
 │
 ├── docs/                               # 设计文档
 │   └── DESIGN.md                       # 整体设计与演进
@@ -498,12 +514,16 @@ phoenix-short-trading/
 
 ### AnySearch 集成进展
 
-已实施 Phase 1（AnySearch 作为个股数据主要数据源）和 Phase 2（AnySearch 作为新闻补充源），详见：
+已实施 Phase 1（AnySearch 作为个股数据主要数据源）、Phase 2（AnySearch 作为新闻补充源）和 Phase 3（AnySearch 作为情绪数据主要数据源），详见：
 - [references/anysearch-phase1-implementation.md](references/anysearch-phase1-implementation.md)
 - [references/anysearch-phase2-implementation.md](references/anysearch-phase2-implementation.md)
+- [references/anysearch-phase3-implementation.md](references/anysearch-phase3-implementation.md)
 
-**已实施**：
-- Phase 3：情绪数据（AnySearch 为主，xgt_data 为备）✅
+**整体效果**：
+- 性能提升：总耗时从 127.57s 降低到 26.24s（提升 4.9 倍）
+- 情绪数据：从 103.60s 降低到 5.38s（提升 19 倍）
+- 数据丰富度：个股数据从 7 字段增加到 15 字段
+- 可靠性：所有数据源都有降级方案
 
 详见 [references/anysearch-phase3-implementation.md](references/anysearch-phase3-implementation.md)
 
@@ -545,6 +565,28 @@ phoenix-short-trading/
 
 ## ⚠️ 常见问题与陷阱
 
+### 数据格式兼容性问题
+
+**问题**：集成新数据源时，返回的字段名与现有代码期望的字段名不匹配。
+
+**实例**：AnySearch 返回 `max_continuous_height` 和 `broken_count`，但 `pre_market.py` 期望 `max_board_height` 和 `broken_board_count`。
+
+**解决**：在新数据源模块中添加兼容字段映射：
+```python
+# 构建兼容的 market_data
+market_data = {
+    'limit_up_count': limit_up_count,
+    'limit_down_count': limit_down_count,
+    'up_count': emotion_data.get('up_count', 0),
+    'down_count': emotion_data.get('down_count', 0),
+    'max_board_height': max_height,  # 兼容字段
+    'broken_board_count': broken_count,  # 兼容字段
+    'market_temperature': market_temperature,
+}
+```
+
+**教训**：集成新数据源前，先检查现有代码期望的字段名，在新模块中做好映射。
+
 ### 输出格式问题
 
 **问题**：直接输出 `pre_market.py` 的原始结果，格式与 Kiro/Claude 的输出不一致。
@@ -573,6 +615,21 @@ phoenix-short-trading/
 2. 单独运行 `python tools/xgt_data.py emotion` 获取情绪数据
 3. 单独运行 `python tools/news_data.py digest 18` 获取外围消息
 4. 用 LLM 整合所有数据，生成完整报告
+
+### GitHub 推送代理问题
+
+**问题**：Windows 环境下 git 配置了代理（如 127.0.0.1:10808）但代理未运行，导致 `git push` 失败。
+
+**错误**：`Failed to connect to 127.0.0.1 port 10808 after 2113 ms: Couldn't connect to server`
+
+**解决**：在仓库级别禁用代理：
+```bash
+git config --local http.proxy ""
+git config --local https.proxy ""
+git push origin main
+```
+
+**注意**：这只影响当前仓库，不会修改全局配置。
 
 ### 时间敏感性
 
@@ -633,13 +690,17 @@ phoenix-short-trading/
 
 - [README.md](README.md) - 快速开始
 - [CHANGELOG.md](CHANGELOG.md) - 更新日志
-- [references/changelog.md](references/changelog.md) - 版本更新记录（新增）
+- [references/changelog.md](references/changelog.md) - 版本更新记录
 - [REFERENCES.md](REFERENCES.md) - 参考文档索引
 - [docs/DESIGN.md](docs/DESIGN.md) - 整体设计与演进
 - [references/phoenix-rules.md](references/phoenix-rules.md) - 凤凰归巢核心规则
 - [references/data-contract.md](references/data-contract.md) - 数据契约
 - [references/theme-mapping.md](references/theme-mapping.md) - 题材词典
 - [references/schedule-setup.md](references/schedule-setup.md) - 定时任务部署
-- [references/emotion-logic-issues.md](references/emotion-logic-issues.md) - 情绪系统逻辑缺陷分析（新增）
-- [references/anysearch-integration.md](references/anysearch-integration.md) - AnySearch 整合分析（新增）
-- [references/anysearch-phase1-implementation.md](references/anysearch-phase1-implementation.md) - Phase 1 实施详情（新增）
+- [references/emotion-logic-issues.md](references/emotion-logic-issues.md) - 情绪系统逻辑缺陷分析
+- [references/anysearch-integration.md](references/anysearch-integration.md) - AnySearch 整合分析
+- [references/anysearch-phase1-implementation.md](references/anysearch-phase1-implementation.md) - Phase 1 实施详情
+- [references/anysearch-phase2-implementation.md](references/anysearch-phase2-implementation.md) - Phase 2 实施详情
+- [references/anysearch-phase3-implementation.md](references/anysearch-phase3-implementation.md) - Phase 3 实施详情
+- [references/enhanced-output-format.md](references/enhanced-output-format.md) - 增强版输出格式示例
+- [references/report-format.md](references/report-format.md) - 报告格式模板

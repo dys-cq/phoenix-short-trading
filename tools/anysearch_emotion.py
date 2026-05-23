@@ -237,6 +237,10 @@ class AnySearchEmotion:
                 else:
                     emotion_data['market_temperature'] = 50.0
                 
+                # 添加兼容字段名（pre_market.py 使用的字段名）
+                emotion_data['max_board_height'] = emotion_data.get('max_continuous_height', 0)
+                emotion_data['broken_board_count'] = emotion_data.get('broken_count', 0)
+                
                 # 缓存结果
                 self._cache[cache_key] = (emotion_data, datetime.now())
                 
@@ -324,11 +328,23 @@ class AnySearchEmotion:
             risk_level = "中高"
             position_limit = "30%"
         
+        # 构建兼容的 market_data
+        market_data = {
+            'limit_up_count': limit_up_count,
+            'limit_down_count': limit_down_count,
+            'up_count': emotion_data.get('up_count', 0),
+            'down_count': emotion_data.get('down_count', 0),
+            'max_board_height': max_height,
+            'broken_board_count': broken_count,
+            'market_temperature': market_temperature,
+        }
+        
         return {
             'emotion_score': score,
             'emotion_state': emotion_state,
             'score_detail': detail,
-            'market_data': emotion_data,
+            'market_data': market_data,
+            'board_distribution': {},  # AnySearch 暂不支持连板分布
             'risk_level': risk_level,
             'allowed_patterns': allowed_patterns,
             'position_limit': position_limit,

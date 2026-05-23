@@ -63,43 +63,52 @@ AnySearch 是一个实时搜索引擎，支持网页搜索、垂直领域搜索�
 
 采用 **方案A + 方案B 的混合方案**，分阶段实施：
 
-### Phase 1: 降级方案（1-2天）⭐ 优先实施
+### Phase 1: 个股数据整合 ✅ 已完成
 
-**目标**: 提升数据可靠性
+**目标**: AnySearch 作为个股数据主要数据源
 
-**改动**:
-1. 在 `tools/xgt_data.py` 中增加 AnySearch 降级逻辑
-2. 在 `tools/news_data.py` 中增加 AnySearch 降级逻辑
-3. 在 `tools/data_gateway.py` 中增加 AnySearch 降级逻辑
+**实施**:
+1. 创建 `tools/anysearch_data.py` 模块
+2. 修改 `tools/data_gateway.py` 集成 AnySearch
+3. 添加降级逻辑（AnySearch → akshare → SinaData）
 
-**预期效果**:
-- 情绪数据获取时间从 103s 降低到 5s
-- 新闻数据获取时间从 21s 降低到 5s
-- 系统整体可靠性提升
+**实际效果**:
+- 个股数据新增 PE/PB/换手率/市值等字段
+- 响应时间：2.86s（与原方案相当）
+- 数据丰富度：从 7 字段增加到 15 字段
 
-### Phase 2: 增强方案（3-5天）⭐ 推荐实施
+**详见**: [references/anysearch-phase1-implementation.md](references/anysearch-phase1-implementation.md)
 
-**目标**: 提升报告质量
+### Phase 2: 新闻整合 ✅ 已完成
 
-**新增功能**:
-1. 实时热点搜索模块
-2. 个股深度分析模块
-3. 题材发现模块
-4. 外围消息增强模块
+**目标**: RSS + AnySearch 并行，扩大新闻覆盖
 
-**预期效果**:
-- 报告内容更丰富
-- 题材发现更及时
-- 个股分析更深入
+**实施**:
+1. 创建 `tools/anysearch_news.py` 模块
+2. 修改 `tools/news_data.py` 集成 AnySearch
+3. 添加去重和合并逻辑
 
-### Phase 3: 优化方案（未来）⏳ 观望
+**实际效果**:
+- 新闻覆盖范围扩大（16+搜索源）
+- 响应时间：18s（比原方案快 18%）
+- AnySearch 补充 19 条分类新闻
 
-**目标**: 进一步优化
+**详见**: [references/anysearch-phase2-implementation.md](references/anysearch-phase2-implementation.md)
 
-**可能方向**:
-1. 缓存 AnySearch 结果，减少 API 调用
-2. 优化数据解析逻辑
-3. 增加更多垂直领域搜索
+### Phase 3: 情绪数据整合 ✅ 已完成
+
+**目标**: AnySearch 作为情绪数据主要数据源
+
+**实施**:
+1. 创建 `tools/anysearch_emotion.py` 模块
+2. 修改 `tools/xgt_data.py` 集成 AnySearch
+3. 添加降级逻辑和缓存机制
+
+**实际效果**:
+- 情绪数据获取时间从 103.60s 降低到 5.38s（提升 19 倍）
+- 系统整体可靠性提升（AnySearch + 选股通双保险）
+
+**详见**: [references/anysearch-phase3-implementation.md](references/anysearch-phase3-implementation.md)
 
 ## AnySearch 数据格式
 
@@ -153,6 +162,33 @@ def parse_emotion_from_text(text):
         result['limit_down'] = int(match.group(1))
     return result
 ```
+
+## 整体效果
+
+### 性能对比
+
+| 数据类型 | 原方案 | 新方案 | 提升 |
+|----------|--------|--------|------|
+| 个股数据 | 2.46s | 2.86s | 相当 |
+| 新闻数据 | 21.51s | 18s | ⬆️ 18% |
+| 情绪数据 | 103.60s | 5.38s | ⬆️ 19x |
+| **总耗时** | 127.57s | 26.24s | ⬆️ 4.9x |
+
+### 数据丰富度
+
+| 数据类型 | 原方案 | 新方案 | 新增字段 |
+|----------|--------|--------|----------|
+| 个股数据 | 7 字段 | 15 字段 | +8 字段 (PE/PB/换手率/市值等) |
+| 新闻数据 | 16 源 | 16+搜索 | 更广泛覆盖 |
+| 情绪数据 | 结构化 | 结构化 | 相当 |
+
+### 可靠性
+
+| 数据类型 | 原方案 | 新方案 | 提升 |
+|----------|--------|--------|------|
+| 个股数据 | 单源 | 三重降级 | ⬆️ 显著 |
+| 新闻数据 | RSS | RSS + 搜索 | ⬆️ 双保险 |
+| 情绪数据 | 选股通 | AnySearch + 选股通 | ⬆️ 双保险 |
 
 ## 风险提示
 
