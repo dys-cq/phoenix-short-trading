@@ -1,8 +1,8 @@
 ---
 name: phoenix-short-trading
 description: 基于"凤凰归巢"量价博弈体系与情绪周期过滤的A股短线交易分析技能。用于识别近期涨停尤其是二连板后的回调机会，按高位金凤凰、腰部银凤凰、低位火凤凰分类，并结合量比、开盘涨幅、情绪退潮、冰点反转、情绪评分、两日跌幅、振幅和失效条件给出结构化结论、参考价位、风险等级与观察建议。适合用户要求筛选潜力股、分析二连板洗盘、判断凤凰归巢、评估量比与开盘强弱、结合市场情绪做最终决策时使用。
-version: 0.4.0
-homepage: https://github.com/phoenix-short-trading
+version: 0.6.0
+homepage: https://github.com/dys-cq/phoenix-short-trading
 metadata:
   openclaw:
     emoji: "📈"
@@ -16,8 +16,8 @@ metadata:
 
 > A股短线形态识别 · 情绪周期过滤 · 风控提示
 >
-> 版本：v0.4.0
-> 更新：2026-05-17
+> 版本：v0.6.0
+> 更新：2026-05-23
 
 ---
 
@@ -75,7 +75,8 @@ python tools/news_data.py digest 18
 
 工作区已配置 `akshare-one-mcp` 作为 A 股行情数据源（见 `.kiro/settings/mcp.json`）。同时本仓库 `tools/` 目录提供本地数据工具作为补充与降级方案：
 
-- `tools/data_gateway.py`：**统一行情数据网关**（akshare 优先 + SinaData 降级 + 5 分钟缓存）
+- `tools/anysearch_data.py`：**AnySearch 数据源**（首选，响应快、字段丰富）
+- `tools/data_gateway.py`：**统一行情数据网关**（AnySearch 优先 → akshare → SinaData 降级）
 - `tools/sina_data.py`：A 股 K 线 / 实时行情 / 量比（基于新浪移动端 API，覆盖沪深主板、创业板、科创板）
 - `tools/xgt_data.py`：市场情绪（涨停池、跌停池、连板统计、炸板池、情绪评分）
 - `tools/news_data.py`：外围消息面（16 个 RSS 源，覆盖财经/宏观/科技/中港/综合五大类，含中文 IT之家与 AI 专项媒体）
@@ -85,13 +86,53 @@ python tools/news_data.py digest 18
 本技能默认按以下优先级取数：
 
 1. **A 股行情**：通过 `tools/data_gateway.py` 统一访问，内部按 `references/data-contract.md` 实现降级：
-   - 首选 `akshare`（与 `akshare-one-mcp` 同源）：返回字段全（含真实成交额、换手率）
-   - 失败/超时（默认 8 秒）→ 自动降级 `tools/sina_data.py`：稳定但成交额为估算值
+   - 首选 `AnySearch`（响应快、字段丰富，含 PE/PB/换手率/市值）
+   - 失败 → 次选 `akshare`（与 `akshare-one-mcp` 同源）：返回字段全（含真实成交额、换手率）
+   - 再失败 → 降级 `tools/sina_data.py`：稳定但成交额为估算值
    - 同会话连续失败 5 次后停用 akshare，剩余请求直接走 SinaData
 2. **市场情绪**：调用 `tools/xgt_data.py`（基于选股通公开 API），获取涨停/跌停/连板等数据
 3. **外围消息面**：调用 `tools/news_data.py` 获取隔夜外围摘要（可选），自动联动 `tools/theme_mapping.py` 给出 A 股题材映射
 4. 所有数据均不可用时，向用户索要数据并在输出中明确标注「以下分析基于用户提供数据」
 5. 字段口径、复权方式、涨跌停阈值统一遵循 [references/data-contract.md](references/data-contract.md)，禁止凭直觉假设数据格式
+
+**AnySearch 集成说明**：AnySearch 是一个实时搜索引擎，支持 A 股行情数据（finance.cn_stock）和财经新闻（finance.news）。匿名访问每日 1000 次免费调用，响应时间平均 3s。
+
+**已实施**：
+- Phase 1：个股数据（AnySearch 为主，data_gateway 为备）✅
+- Phase 2：新闻整合（RSS + AnySearch 并行）✅
+
+详见 [references/anysearch-integration.md](references/anysearch-integration.md)、[references/anysearch-phase1-implementation.md](references/anysearch-phase1-implementation.md)、[references/anysearch-phase2-implementation.md](references/anysearch-phase2-implementation.md)
+
+**已知问题**：情绪评分系统存在逻辑缺陷（炸板条件失效、缺少涨跌比权重等），详见 [references/emotion-logic-issues.md](references/emotion-logic-issues.md)。
+
+### 6.5 盘前简报工作流（重要）
+
+**不要直接运行 `pre_market.py` 然后输出原始结果。** 正确的工作流是：
+
+1. 分别运行各工具获取原始数据：
+   - `python pre_market.py --skip-phoenix-scan --skip-theme-intersect` 获取外围消息 + 情绪数据
+   - `python tools/phoenix_scanner.py limitup` 单独运行凤凰扫描（容易超时，设 120s）
+   - `python tools/data_gateway.py kline <代码> 5` 获取关注列表个股 K 线
+2. 用 LLM 对数据进行二次分析，按「增强版输出格式」整理报告
+3. 今日 vs 昨日对比表必须手动构造（从昨日报告中提取数据）
+4. 关注列表需要实时 K 线数据验证形态是否仍然有效
+5. 凤凰扫描结果需要按情绪状态过滤（退潮期只允许低位火凤凰）
+
+**数据时效注意事项**：
+- 盘前（<9:30）：情绪数据为空（涨停=0），需用昨日数据做对比
+- 盘中（9:30-15:00）：数据实时变化，需标注「盘中数据，结论可能随收盘价改变」
+- 盘后（>15:00）：数据为收盘最终值，最准确
+- `xgt_data.py` API 在非交易时段返回空数据或超时，属正常现象
+
+**增强版输出格式**见 [references/enhanced-output-format.md](references/enhanced-output-format.md)。
+
+### 6.6 凤凰扫描器降级方案
+
+`phoenix_scanner.py` 容易超时（涨停池数据源响应慢）。降级方案：
+
+1. 设置 120s 超时：`timeout 120 python tools/phoenix_scanner.py limitup`
+2. 如果仍然超时，从昨日报告中提取扫描结果
+3. 手动检查关注列表中的股票是否触发失效条件
 
 ---
 
@@ -202,6 +243,29 @@ python pre_market.py --skip-phoenix-scan --skip-theme-intersect
 
 字段口径、调用约定、关键词分类见 [references/data-contract.md](references/data-contract.md) 第 7 节。
 
+## 已知问题与改进计划
+
+### 情绪系统缺陷
+
+当前情绪判定逻辑存在已知缺陷（详见 [references/emotion-system-issues.md](references/emotion-system-issues.md)）：
+- 退潮期炸板条件在极端行情下失效
+- 评分缺少涨跌比权重
+- 连板高度权重过大
+
+**使用建议**：当 emotion_state 显示"正常期"但市场明显很弱时（跌停>50、涨跌比<0.2），以实际数据为准。
+
+### AnySearch 整合计划
+
+计划将 AnySearch 作为增强/降级数据源（详见 [references/anysearch-integration.md](references/anysearch-integration.md)）：
+- Phase 1：个股数据（AnySearch 为主，data_gateway 为备）✅
+- Phase 2：新闻整合（RSS + AnySearch 并行）✅
+- Phase 3：情绪数据（AnySearch 为主，xgt_data 为备）✅
+
+详见：
+- [references/anysearch-phase1-implementation.md](references/anysearch-phase1-implementation.md)
+- [references/anysearch-phase2-implementation.md](references/anysearch-phase2-implementation.md)
+- [references/anysearch-phase3-implementation.md](references/anysearch-phase3-implementation.md)
+
 ### 6. 执行逻辑
 
 按以下顺序执行：
@@ -296,11 +360,14 @@ python pre_market.py --skip-phoenix-scan --skip-theme-intersect
 | 工具 | 命令行 | Python API |
 |------|-------|-----------|
 | 数据网关 | `python tools/data_gateway.py kline 002181 30` | `from tools import DataGateway` |
+| AnySearch 数据 | `python tools/anysearch_data.py` | `from tools.anysearch_data import AnySearchDataSource` |
+| AnySearch 新闻 | `python tools/anysearch_news.py` | `from tools.anysearch_news import AnySearchNews` |
 | 新浪行情 | `python tools/sina_data.py full 002181` | `from tools import SinaData` |
 | 选股通情绪 | `python tools/xgt_data.py emotion` | `from tools import XgtData` |
 | 外围消息 | `python tools/news_data.py digest 18` | `from tools import NewsScanner` |
 | 题材映射 | `python tools/theme_mapping.py list` | `from tools import ThemeMapping` |
 | 凤凰扫描器 | `python tools/phoenix_scanner.py limitup` | `from tools import PhoenixScanner` |
+| 降级逻辑测试 | `python scripts/test_fallback.py` | - |
 
 ---
 
@@ -318,10 +385,12 @@ phoenix-short-trading/
 │
 ├── tools/                              # 工具层
 │   ├── __init__.py
-│   ├── data_gateway.py                 # 数据网关（akshare→SinaData）
+│   ├── anysearch_data.py               # AnySearch 数据源（Phase 1）
+│   ├── anysearch_news.py               # AnySearch 新闻源（Phase 2）
+│   ├── data_gateway.py                 # 数据网关（AnySearch→akshare→SinaData）
 │   ├── sina_data.py                    # 新浪行情
 │   ├── xgt_data.py                     # 选股通情绪
-│   ├── news_data.py                    # 外围消息扫描
+│   ├── news_data.py                    # 外围消息扫描（RSS + AnySearch）
 │   ├── theme_mapping.py                # 题材映射解析器
 │   └── phoenix_scanner.py              # 凤凰候选筛选器
 │
@@ -329,13 +398,20 @@ phoenix-short-trading/
 │   ├── phoenix-rules.md                # 凤凰归巢核心规则
 │   ├── data-contract.md                # 数据字段口径与降级
 │   ├── theme-mapping.md                # 题材映射词典
-│   └── schedule-setup.md               # 定时任务部署
+│   ├── schedule-setup.md               # 定时任务部署
+│   ├── emotion-logic-issues.md         # 情绪系统逻辑缺陷分析
+│   ├── anysearch-integration.md        # AnySearch 整合分析
+│   ├── anysearch-phase1-implementation.md  # Phase 1 实施详情
+│   └── anysearch-phase2-implementation.md  # Phase 2 实施详情（新增）
 │
 ├── docs/                               # 设计文档
 │   └── DESIGN.md                       # 整体设计与演进
 │
 ├── tests/                              # 测试
 │   └── test_smoke.py                   # 烟雾测试
+│
+├── scripts/                            # 脚本
+│   └── test_fallback.py                # 降级逻辑测试（新增）
 │
 ├── agents/
 │   └── openai.yaml                     # 智能体配置
@@ -395,6 +471,44 @@ phoenix-short-trading/
 2. 再单独运行 `python tools/phoenix_scanner.py limitup`（通常 120s 内完成）
 3. 手动整合两部分数据输出完整报告
 
+## ⚠️ 已知问题与改进方向
+
+### 情绪评分系统缺陷
+
+当前情绪评分系统存在以下已知问题，详见 [references/emotion-logic-issues.md](references/emotion-logic-issues.md)：
+
+1. **退潮期炸板条件失效**：市场暴跌时股票直接封死跌停，没有机会"炸板"，导致系统误判为"正常期"
+2. **缺少涨跌比权重**：评分只看涨停/跌停数量，不考虑涨跌比（如 667 涨 vs 4490 跌）
+3. **连板高度权重过大**：一个高连板股票就能拉高整个市场情绪分
+4. **跌停评分没有梯度**：跌停 30 和跌停 60 的含义完全不同
+5. **冰点反转条件过严**：需要"连续 2 天涨停 < 15"，实际中很少出现
+
+**建议改进方向**：
+- 增加替代确认条件（如"跌停数 > 涨停数"或"跌停数 > 50"）
+- 增加涨跌比评分
+- 降低连板权重
+- 增加跌停评分梯度
+- 放宽冰点反转条件
+
+### 数据可靠性问题
+
+- `xgt_data.py`（选股通 API）频繁超时（平均 103s）
+- `phoenix_scanner.py` 扫描器超时后直接失败，没有降级方案
+- watchlist 缺少自动失效标记机制
+
+### AnySearch 集成进展
+
+已实施 Phase 1（AnySearch 作为个股数据主要数据源）和 Phase 2（AnySearch 作为新闻补充源），详见：
+- [references/anysearch-phase1-implementation.md](references/anysearch-phase1-implementation.md)
+- [references/anysearch-phase2-implementation.md](references/anysearch-phase2-implementation.md)
+
+**已实施**：
+- Phase 3：情绪数据（AnySearch 为主，xgt_data 为备）✅
+
+详见 [references/anysearch-phase3-implementation.md](references/anysearch-phase3-implementation.md)
+
+---
+
 ## 📋 响应原则
 
 - 不承诺上涨概率，不说"必涨""稳吃"之类的词
@@ -404,6 +518,28 @@ phoenix-short-trading/
 - `emotion_state` 与 `emotion_score` 冲突时，以 `emotion_state` 为准
 - 如果出现放量长阴、反包跌停、历史天量涨停等高风险特征，优先讲风险
 - 如需完整规则、术语、量比区间和案例特征，读取 [references/phoenix-rules.md](references/phoenix-rules.md)
+
+## ⚠️ 已知缺陷与注意事项
+
+**重要**：情绪判定系统存在已知缺陷，详见 [references/emotion-system-issues.md](references/emotion-system-issues.md)。使用时需注意：
+
+1. **退潮期炸板条件失效**：市场暴跌时股票直接封死跌停，不会"炸板"，导致系统可能误判为"正常期"
+2. **评分缺少涨跌比权重**：emotion_score 不考虑涨跌家数比例，可能高估市场情绪
+3. **连板高度权重过大**：单只高连板股票可拉高整体评分，不代表市场真实情绪
+
+**处理建议**：当 emotion_state 显示"正常期"但市场实际极弱（跌停>50、涨跌比<0.2）时，应以实际数据为准，不要机械执行规则。
+
+## 📊 输出格式规范
+
+盘前简报必须包含以下模块（参考 [references/report-format.md](references/report-format.md)）：
+
+1. **隔夜外围消息面**：提炼核心信号 + 情绪判断，不是简单列表
+2. **本地市场情绪**：今日 vs 昨日对比表 + 变化趋势分析
+3. **凤凰候选股扫描**：带关键价位、量能、优先级评级
+4. **关注列表快照**：整合 watchlist 中的股票形态
+5. **今日综合结论**：带观察池、题材方向、操作建议
+
+**禁止**：直接输出脚本原始结果。必须用 LLM 对数据进行二次分析、对比、结构化输出。
 
 ---
 
@@ -473,13 +609,37 @@ phoenix-short-trading/
 
 ---
 
+## 🐛 已知问题与局限
+
+### 情绪状态判定缺陷
+
+1. **退潮期炸板条件失效**：退潮期需要「高位股出现炸板」作为确认条件，但市场暴跌时股票直接封死跌停，没有机会「炸板」。结果：市场极弱（如 66 跌停、4490 下跌）但系统判定为「正常期」。
+2. **评分缺少涨跌比权重**：评分只看涨停/跌停数量，不考虑涨跌比。667 涨 vs 4490 跌（涨跌比 0.15）的极弱市场，评分系统感知不到。
+3. **连板高度权重过大**：连板≥5 给 +30 分，一只高连板股票就能拉高整个市场情绪分，不代表整体情绪。
+4. **冰点反转条件过严**：需要「连续 2 天涨停 < 15」，实际市场中很少触发。
+5. **跌停评分无梯度**：跌停 30 和跌停 60 都是 -30，没有区分。
+6. **缺少强势期状态**：emotion_state 只有退潮期/冰点反转/正常期，没有「强势期」。
+
+### 使用建议
+
+- `emotion_state` 是机械判定，不代表市场实质改善或恶化，输出时需结合实际数据说明
+- 当 `emotion_state` 与实际市场数据明显矛盾时，以实际数据为准，不要机械引用状态
+- 报告中描述状态变化时，避免使用「转好」「转差」等价值判断词，应写「机械转换（非实质改善）」
+- `xgt_data.py` API 不稳定，盘前/盘后可能超时，属已知问题
+
+---
+
 ## 📞 相关文档
 
 - [README.md](README.md) - 快速开始
 - [CHANGELOG.md](CHANGELOG.md) - 更新日志
+- [references/changelog.md](references/changelog.md) - 版本更新记录（新增）
 - [REFERENCES.md](REFERENCES.md) - 参考文档索引
 - [docs/DESIGN.md](docs/DESIGN.md) - 整体设计与演进
 - [references/phoenix-rules.md](references/phoenix-rules.md) - 凤凰归巢核心规则
 - [references/data-contract.md](references/data-contract.md) - 数据契约
 - [references/theme-mapping.md](references/theme-mapping.md) - 题材词典
 - [references/schedule-setup.md](references/schedule-setup.md) - 定时任务部署
+- [references/emotion-logic-issues.md](references/emotion-logic-issues.md) - 情绪系统逻辑缺陷分析（新增）
+- [references/anysearch-integration.md](references/anysearch-integration.md) - AnySearch 整合分析（新增）
+- [references/anysearch-phase1-implementation.md](references/anysearch-phase1-implementation.md) - Phase 1 实施详情（新增）

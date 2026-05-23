@@ -42,6 +42,17 @@ import feedparser
 
 logger = logging.getLogger(__name__)
 
+# 可选依赖：AnySearch（如果用户没装就跳过这一层）
+try:
+    from .anysearch_news import AnySearchNews
+    HAS_ANYSEARCH = True
+except ImportError:
+    try:
+        from anysearch_news import AnySearchNews
+        HAS_ANYSEARCH = True
+    except ImportError:
+        HAS_ANYSEARCH = False
+
 
 # ============================================
 # 数据源配置（仅保留实测稳定的源）
@@ -231,9 +242,13 @@ def is_noise_news(item: Dict) -> bool:
 class NewsScanner:
     """外围消息面扫描器"""
 
-    def __init__(self, timeout: int = 15, retry: int = 2):
+    def __init__(self, timeout: int = 15, retry: int = 2, use_anysearch: bool = True):
         self.timeout = timeout
         self.retry = retry
+        self.use_anysearch = use_anysearch and HAS_ANYSEARCH
+        
+        if self.use_anysearch:
+            logger.info("AnySearch 新闻补充已启用")
 
     # ----------------------------------------
     # 单源抓取
@@ -447,7 +462,7 @@ class NewsScanner:
                  'source_news': [新闻条目列表]}
             ]
         """
-        # 抓取核心源
+        # 抓取核心源（RSS）
         core_sources = [
             # 财经核心
             'bloomberg', 'cnbc', 'marketwatch',
@@ -470,6 +485,24 @@ class NewsScanner:
                 pub = item.get('published_dt')
                 if pub is None or pub >= cutoff:
                     all_items.append(item)
+
+        # AnySearch 补充（并行获取，扩大覆盖范围）
+        if HAS_ANYSEARCH:
+            try:
+                anysearch_news = AnySearchNews()
+                anysearch_digest = anysearch_news.get_overnight_digest(hours)
+                
+                # 合并 AnySearch 结果
+                for category in ['macro', 'tech', 'china', 'risk', 'positive']:
+                    for item in anysearch_digest.get(category, []):
+                        # 添加来源标记
+                        item['source'] = 'anysearch'
+                        item['source_name'] = f"AnySearch ({item.get('source_name', 'unknown')})"
+                        all_items.append(item)
+                
+                logger.info(f"AnySearch 补充: {anysearch_digest.get('total_news', 0)} 条新闻")
+            except Exception as e:
+                logger.warning(f"AnySearch 补充失败: {e}")
 
         # 噪声过滤：电商促销 / 游戏 / 产品评测等不进入情绪五分类
         # 但保留在 all_items 中，仍可参与题材联动

@@ -4,6 +4,14 @@
 =======================
 基于选股通(xuangutong.com.cn)的公开API，获取市场情绪相关数据。
 
+数据源优先级（从高到低）：
+1. **AnySearch**（首选）：基于搜索引擎的情绪数据
+   - 优势：响应快（3-5s）、稳定可靠
+   - 劣势：需要解析搜索结果
+2. **选股通**（备选）：基于选股通公开 API
+   - 优势：结构化数据、完整
+   - 劣势：API 不稳定，经常超时
+
 主要用途（凤凰归巢技能）：
 - 涨停池：涨停股列表、连板天数、封板时间、炸板次数
 - 跌停池：跌停股列表
@@ -36,13 +44,25 @@ from datetime import datetime
 
 logger = logging.getLogger(__name__)
 
+# 可选依赖：AnySearch（如果用户没装就跳过这一层）
+try:
+    from .anysearch_emotion import AnySearchEmotion
+    HAS_ANYSEARCH = True
+except ImportError:
+    try:
+        from anysearch_emotion import AnySearchEmotion
+        HAS_ANYSEARCH = True
+    except ImportError:
+        HAS_ANYSEARCH = False
+
 
 class XgtData:
     """选股通情绪数据获取类"""
 
-    def __init__(self, timeout: int = 15, retry: int = 3):
+    def __init__(self, timeout: int = 15, retry: int = 3, use_anysearch: bool = True):
         self.timeout = timeout
         self.retry = retry
+        self.use_anysearch = use_anysearch and HAS_ANYSEARCH
         self.session = requests.Session()
         self.session.headers.update({
             'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 '
@@ -54,6 +74,12 @@ class XgtData:
         })
         self.flash_api = "https://flash-api.xuangubao.com.cn"
         self.ddc_api = "https://api-ddc-wscn.xuangubao.com.cn"
+        
+        # AnySearch 数据源
+        self.anysearch_emotion = AnySearchEmotion() if self.use_anysearch else None
+        
+        if self.use_anysearch:
+            logger.info("AnySearch 情绪数据已启用")
 
     def _request(self, url: str, params: Dict = None) -> Optional[Any]:
         """发送请求并解析响应"""
@@ -377,6 +403,19 @@ class XgtData:
                 position_limit: 建议仓位上限,
             }
         """
+        # 1. 优先使用 AnySearch
+        if self.use_anysearch and self.anysearch_emotion:
+            try:
+                anysearch_result = self.anysearch_emotion.get_emotion_score()
+                if anysearch_result and anysearch_result.get('emotion_score') is not None:
+                    logger.info("AnySearch: 获取情绪数据成功")
+                    return anysearch_result
+                else:
+                    logger.debug("AnySearch: 情绪数据为空，降级到选股通")
+            except Exception as e:
+                logger.warning(f"AnySearch 情绪数据失败: {e}，降级到选股通")
+        
+        # 2. 降级到选股通
         overview = self.get_market_overview()
         board_info = self.get_continuous_limit_up()
         broken = self.get_broken_boards()
